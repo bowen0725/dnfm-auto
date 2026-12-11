@@ -1,0 +1,17 @@
+# 本地运行环境（每人自己装，不入库）
+.venv/
+.venv311/
+.venv312/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 系统文件
+.DS_Store
+
+# 运行截图/临时文件（根目录的，templates/ 里的模板图要保留）
+/*.png
+/*.jpg
+/tmp/

@@ -1,0 +1,23 @@
+# 核心依赖（用 uv + --no-deps 安装，见 安装.command）
+# scrcpy-client 声明 av<10 / opencv<5 / adbutils<2，但实际需更新版本才能跑，
+# 因此统一 --no-deps 装下面固定版本，再单独补传递依赖。
+scrcpy-client==0.4.7
+av==18.1.1
+opencv-python==5.1.0.95
+numpy==2.4.6
+adbutils==2.12.0
+ncnn==1.0.20261020
+pillow==13.0.0
+
+# 传递依赖
+requests==2.34.2
+deprecation==2.1.0
+retry2==0.9.5
+tqdm==4.70.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+decorator==5.3.2
+idna==3.22
+packaging==26.4
+portalocker==4.4.2
+urllib3==2.8.0
