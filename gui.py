@@ -1,14 +1,17 @@
 """dnfm-auto 控制窗口：开始/停止按钮 + 实时日志 + 状态行。
 点“停止”立即终止脚本进程（不等待当前轮跑完）。"""
 import os
+import queue
 import subprocess
-import sys
 import threading
 import tkinter as tk
 from tkinter import scrolledtext
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# 优先用 .venv（安装脚本建的），本机历史环境叫 .venv311，两个都认
 PY = os.path.join(HERE, ".venv", "bin", "python")
+if not os.path.exists(PY):
+    PY = os.path.join(HERE, ".venv311", "bin", "python")
 SCRIPT = os.path.join(HERE, "collect_all_mail.py")
 
 
@@ -17,6 +20,7 @@ class App:
         self.root = root
         self.proc = None
         self.reader = None
+        self.logq = queue.Queue()
 
         root.title("dnfm-auto 控制台")
         root.geometry("640x420")
@@ -32,26 +36,37 @@ class App:
                                                   font=("Menlo", 11))
         self.log_box.pack(fill="both", expand=True, padx=10, pady=4)
 
-        # 按钮区
+        # 按钮区：macOS 下 Button 的 bg/fg 不可靠，白字配系统浅色底会看不见，
+        # 用系统默认配色 + disabledforeground 即可，文字始终清晰。
         btn_frame = tk.Frame(root)
         btn_frame.pack(fill="x", padx=10, pady=8)
         self.start_btn = tk.Button(btn_frame, text="开始", width=12,
-                                   command=self.start, bg="#4CAF50", fg="white")
+                                   command=self.start)
         self.start_btn.pack(side="left", padx=4)
         self.stop_btn = tk.Button(btn_frame, text="停止", width=12,
-                                  command=self.stop, state="disabled",
-                                  bg="#E53935", fg="white")
+                                  command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=4)
         tk.Button(btn_frame, text="清空日志", width=12,
                   command=self.clear_log).pack(side="left", padx=4)
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        # 主线程定时把队列里的日志写进控件，避免跨线程操作 Tk
+        self.root.after(100, self._drain_log)
 
     def _log(self, text):
         self.log_box.configure(state="normal")
         self.log_box.insert("end", text)
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
+
+    def _drain_log(self):
+        while True:
+            try:
+                text = self.logq.get_nowait()
+            except queue.Empty:
+                break
+            self._log(text)
+        self.root.after(100, self._drain_log)
 
     def clear_log(self):
         self.log_box.configure(state="normal")
@@ -62,7 +77,7 @@ class App:
         if self.proc and self.proc.poll() is None:
             return
         if not os.path.exists(PY):
-            self._log("错误：找不到 .venv，请先双击 安装.command\n")
+            self._log("错误：找不到运行环境，请先双击 安装.command\n")
             self.status.set("错误：未安装依赖")
             return
         self.clear_log()
@@ -86,12 +101,12 @@ class App:
             return
         self.reader = threading.Thread(target=self._read_output, daemon=True)
         self.reader.start()
-        self.root.after(100, self._check_proc)
+        self.root.after(200, self._check_proc)
 
     def _read_output(self):
-        """后台线程读脚本输出，通过 after 切回主线程写控件（tkinter 非线程安全）。"""
+        """后台线程只读管道并塞队列，不碰 Tk 控件。"""
         for line in iter(self.proc.stdout.readline, ""):
-            self.root.after(0, self._log, line)
+            self.logq.put(line)
 
     def _check_proc(self):
         """轮询进程：正常结束就恢复按钮状态。"""
@@ -101,7 +116,8 @@ class App:
         if rc is None:
             self.root.after(200, self._check_proc)
             return
-        # 进程已结束
+        # 进程已结束，先把队列里剩余输出排干净再写退出提示
+        self._drain_log()
         self._log("---- 脚本已退出（code=%s）----\n" % rc)
         self.status.set("已停止（code=%s）" % rc)
         self.start_btn.configure(state="normal")
